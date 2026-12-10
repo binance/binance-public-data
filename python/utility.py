@@ -1,5 +1,6 @@
 import os, sys, re, shutil
 import json
+import tempfile
 from pathlib import Path
 from datetime import *
 import urllib.request
@@ -43,34 +44,46 @@ def download_file(base_path, file_name, date_range=None, folder=None):
     print("\nfile already exists! {}".format(save_path))
     return
   
-  # make the directory
-  if not os.path.exists(base_path):
-    Path(get_destination_dir(base_path)).mkdir(parents=True, exist_ok=True)
-
+  destination = Path(save_path)
+  destination.parent.mkdir(parents=True, exist_ok=True)
+  download_url = get_download_url(download_path)
+  temporary_path = None
   try:
-    download_url = get_download_url(download_path)
-    dl_file = urllib.request.urlopen(download_url)
-    length = dl_file.getheader('content-length')
-    if length:
-      length = int(length)
-      blocksize = max(4096,length//100)
-
-    with open(save_path, 'wb') as out_file:
-      dl_progress = 0
-      print("\nFile Download: {}".format(save_path))
-      while True:
-        buf = dl_file.read(blocksize)   
-        if not buf:
-          break
-        dl_progress += len(buf)
-        out_file.write(buf)
-        done = int(50 * dl_progress / length)
-        sys.stdout.write("\r[%s%s]" % ('#' * done, '.' * (50-done)) )    
-        sys.stdout.flush()
-
+    with urllib.request.urlopen(download_url) as dl_file:
+      header = dl_file.getheader('content-length')
+      length = int(header) if header is not None else None
+      blocksize = max(4096, (length or 0) // 100)
+      # The next run only skips the final name, never a partial download.
+      with tempfile.NamedTemporaryFile(
+          mode='wb', dir=destination.parent, suffix='.part', delete=False
+      ) as out_file:
+        temporary_path = Path(out_file.name)
+        dl_progress = 0
+        print("\nFile Download: {}".format(save_path))
+        while True:
+          buf = dl_file.read(blocksize)
+          if not buf:
+            break
+          out_file.write(buf)
+          dl_progress += len(buf)
+          if length:
+            done = min(50, 50 * dl_progress // length)
+            sys.stdout.write("\r[%s%s]" % ('#' * done, '.' * (50-done)))
+            sys.stdout.flush()
+      if length is not None and dl_progress != length:
+        raise OSError(
+            "Incomplete download: expected {} bytes, received {}".format(length, dl_progress)
+        )
+    temporary_path.replace(destination)
+    temporary_path = None
   except urllib.error.HTTPError:
     print("\nFile not found: {}".format(download_url))
-    pass
+  finally:
+    if temporary_path is not None:
+      try:
+        temporary_path.unlink()
+      except FileNotFoundError:
+        pass
 
 def convert_to_date_object(d):
   year, month, day = [int(x) for x in d.split('-')]
