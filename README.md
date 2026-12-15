@@ -18,6 +18,8 @@ The `aggTrades` files' data is obtained from `/api/v3/aggTrades` API endpoint:
 |0|0.20000000|50.00000000|0|0|1735689600010866|False|True|
 
 #### Klines
+[Preview a spot kline CSV locally](examples/spot-klines/README.md) to check UTC dates before and after the timestamp change.
+
 The `klines` files' data is obtained from `/api/v3/klines` API endpoint:
 
 |Open time|Open|High|Low|Close|Volume|Close time|Quote asset volume|Number of trades|Taker buy base asset volume|Taker buy quote asset volume|Ignore|
