@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Spot kline archive preview</title>
+    <style>
+      body { max-width: 72rem; margin: 1rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+      h1 { font-size: 1.3rem; }
+      input, select { max-width: 100%; font: inherit; }
+      #chart { height: clamp(340px, 65vh, 720px); }
+    </style>
+  </head>
+  <body>
+    <h1>Spot kline archive preview</h1>
+    <label>Unzipped spot klines <input type="file" id="csv" accept=".csv"></label>
+    <p id="report" role="status">Choose a daily or monthly CSV for one symbol and interval.</p>
+    <p>Price-level volume is estimated from each candle's total base volume and range.</p>
+    <div id="chart"></div>
+
+    <script type="module">
+      import { createDingerChart } from 'dinger-charts';
+      import 'dinger-charts/style.css';
+
+      const csv = document.querySelector('#csv');
+      const report = document.querySelector('#report');
+      const chart = createDingerChart(document.querySelector('#chart'), {
+        view: 'heatmap', timeZone: 'UTC', observations: false, theme: { mode: 'light' },
+      });
+
+      function preview(text) {
+        const rows = text.trim().split(/\r?\n/);
+        if (/^open[ _]time,/i.test(rows[0])) rows.shift();
+        if (!rows.length) throw new Error('No klines found.');
+
+        const sample = rows.slice(-1000);
+        let previous = -1;
+        const bars = sample.map((line, index) => {
+          const fields = line.split(',');
+          const [time, open, high, low, close, volume] = fields.slice(0, 6).map(Number);
+          // Spot archives changed from 13-digit milliseconds to 16-digit microseconds in 2025.
+          const timestamp = time >= 1e15 ? Math.floor(time / 1000) : time;
+          if (fields.length !== 12 || !/^(\d{13}|\d{16})$/.test(fields[0]) ||
+              fields.slice(1, 6).some(field => !field.trim() || !Number.isFinite(Number(field))) ||
+              timestamp <= previous || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
+            throw new Error('Check spot kline row ' + (rows.length - sample.length + index + 1));
+          }
+          previous = timestamp;
+          return { timestamp, open, high, low, close, volume };
+        });
+        chart.setData(bars).fitContent();
+        const utc = bar => new Date(bar.timestamp).toISOString();
+        report.textContent = 'Showing ' + bars.length + ' of ' + rows.length + ' bars. ' +
+          utc(bars[0]) + ' to ' + utc(bars.at(-1));
+      }
+
+      csv.addEventListener('change', async () => {
+        const file = csv.files[0];
+        if (!file) return;
+        csv.disabled = true;
+        try {
+          preview(await file.text());
+        } catch (error) {
+          chart.setData([]);
+          report.textContent = error.message;
+        } finally {
+          csv.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
